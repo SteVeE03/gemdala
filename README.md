@@ -2,6 +2,8 @@
 
 A calm gem-painting game for the browser. Pick a number, swipe, and sparkling stones drop into place.
 
+**[Play it in your browser](https://stevee03.github.io/gemdala/)**
+
 ![Replay of a finished picture: an owl appears gem by gem](docs/replay.webp)
 
 - **130 pictures**, from small mandalas with fewer than 200 gems to scenes with more than 4,000 gems
