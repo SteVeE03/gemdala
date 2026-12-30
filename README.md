@@ -59,7 +59,7 @@ node --test
 
 ## Built with AI
 
-Claude wrote the code and drew the pictures as code. A human decided what to build. [How that went, including what broke](docs/how-it-was-built.md).
+Claude wrote the code and drew the pictures as code. A human decided what to build. [How that went, including the feedback loop and what broke](docs/how-it-was-built.md).
 
 ## License
 
