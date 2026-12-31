@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import { Leinwand, kurve, ellipse, weg, band, verlauf } from './leinwand.mjs';
 import { NEUE } from './figuren2.mjs';
+import { QUADRATE } from './figuren3.mjs';
 import { pruefe } from '../public/js/bild.js';
 
 const { PI, cos, sin, hypot, atan2 } = Math;
@@ -344,12 +345,12 @@ export function muscheln() {
 }
 
 // Neueste Lieferung zuerst
-const ALLE = { ...NEUE, welle, ballons, pfau, muscheln, drache, falter, zweig, paisley };
+const ALLE = { ...QUADRATE, ...NEUE, welle, ballons, pfau, muscheln, drache, falter, zweig, paisley };
 /** Reihenfolge in der App. Die Kennung ist figur-NAME. */
 export const NAMEN = Object.keys(ALLE);
 
 if (process.argv[1] === new URL(import.meta.url).pathname) {
-  const nur = process.argv.slice(2), alle = Object.values(ALLE).filter((f) => !nur.length || nur.includes(f.name)).map((f) => f());
+  const nur = process.argv.slice(2), alle = NAMEN.filter((n) => !nur.length || nur.includes(n)).map((n) => ALLE[n]());
   for (const b of alle) console.log(b.titel, b.gruppen.length, 'Steine', b.steine.length, 'Zahlen', `${Math.round(JSON.stringify(b).length / 1024)} KB`, pruefe(b).slice(0, 3));
   fs.writeFileSync(new URL(`../zwischen/${nur.length ? nur.join('-') : 'figuren'}.json`, import.meta.url), JSON.stringify(alle));
 }

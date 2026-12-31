@@ -125,7 +125,7 @@ function weitermalen(liste) {
   return [k];
 }
 
-const ARTEN = { alle: 'All', figur: 'Scenes', mandala: 'Mandalas', muster: 'Patterns', schmuck: 'Jewelry', eigen: 'Mine' };
+const ARTEN = { alle: 'All', figur: 'Scenes', quadrat: 'Squares', mandala: 'Mandalas', muster: 'Patterns', schmuck: 'Jewelry', eigen: 'Mine' };
 
 function zeige(ziel, behalte = false) {
   ansicht = ziel;
@@ -158,6 +158,7 @@ function zeige(ziel, behalte = false) {
 
 let zurueckZu = 'bibliothek', rollhoehe = 0;
 async function oeffne(bild) {
+  kippeMit(); // vor jedem await, sonst zählt die Berührung nicht mehr
   if (!malen) { await bereit; if (!malen || ansicht === 'malen') return; }
   zurueckZu = ansicht === 'malen' ? zurueckZu : ansicht;
   rollhoehe = $('regal').scrollTop;
@@ -167,6 +168,31 @@ async function oeffne(bild) {
   malen.oeffne(bild, steineVon(bild));
   try { if (!speicher.getItem('gemdala:kennt')) { speicher.setItem('gemdala:kennt', '1'); melde('Swipe across the dark slots'); } } catch { /* nur ein Tipp */ }
 }
+
+// ---------------------------------------------------------------- Kippen
+
+const KIPPEN = 'gemdala:kippen', merkeKippen = (an) => { try { speicher.setItem(KIPPEN, an ? '1' : '0'); } catch { /* nur eine Vorliebe */ } };
+const kippenWahl = () => { try { return speicher.getItem(KIPPEN); } catch { return '0'; } };
+const kannKippen = () => !!malen?.kippen.moeglich && !malen.ruhig.matches;
+
+async function kippenAn() {
+  const darf = await malen.kippen.an();
+  if (ansicht !== 'malen') malen.kippen.aus(); // inzwischen zurück in der Bibliothek
+  if (darf === 'denied') { merkeKippen(false); melde('Motion sensor not allowed'); }
+  // Ohne Berührung geöffnet, etwa über die Adresse: beim nächsten Tippen noch einmal
+  if (darf === 'spaeter') addEventListener('touchend', () => { if (ansicht === 'malen') kippenAn(); }, { once: true });
+}
+function kippeMit() {
+  if (!kannKippen()) return;
+  const wahl = kippenWahl();
+  if (wahl === '1') kippenAn();
+  if (wahl !== null) return;
+  merkeKippen(false); // nur einmal fragen, später geht es über die Hilfe
+  dialog('Sparkle on tilt', 'The gems can sparkle when you move your phone. It may ask for access to the motion sensor.', [
+    ['voll', 'Turn on', () => { merkeKippen(true); kippenAn(); }], ['ab', 'Not now'],
+  ]);
+}
+
 function zurueck() {
   malen.schliesse();
   history.replaceState(null, '', location.pathname);
@@ -198,6 +224,7 @@ function hilfe() {
     ['reihe', 'Make all empty slots sparkle', () => malen.zeigeAlle()],
     ['reihe', 'Place one gem for me', () => malen.setzeEinen()],
     ['reihe', 'Show the whole picture', () => malen.zeigeGanz()],
+    ...(kannKippen() ? [['reihe', `Turn ${malen.kippen.laeuft ? 'off' : 'on'} sparkle on tilt`, () => { const an = !malen.kippen.laeuft; merkeKippen(an); an ? kippenAn() : malen.kippen.aus(); }]] : []),
     ['ab', 'Close'],
   ]);
   $('wahl').lastChild.before(liste);

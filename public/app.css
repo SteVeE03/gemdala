@@ -28,9 +28,9 @@ h1 { font-size: 32px; letter-spacing: -.01em; }
 .voll:active { opacity: .8; }
 #tipp { display: flex; gap: 4px; align-items: center; margin-top: 10px; padding: 6px 2px 6px 14px; background: #ece2ea; border-radius: 12px; font-size: 14px; }
 #arten { display: flex; margin: 6px -16px 4px; padding: 0 10px; overflow-x: auto; scrollbar-width: none; }
-#arten button { flex: none; padding: 0 6px; color: var(--leise); position: relative; }
+#arten button { flex: none; padding: 0 5px; font-size: 15px; color: var(--leise); position: relative; }
 #arten button[aria-pressed=true] { color: var(--pflaume); font-weight: 600; }
-#arten button[aria-pressed=true]::after { content: ""; position: absolute; left: 6px; right: 6px; bottom: 7px; height: 2px; border-radius: 2px; background: currentColor; }
+#arten button[aria-pressed=true]::after { content: ""; position: absolute; left: 5px; right: 5px; bottom: 7px; height: 2px; border-radius: 2px; background: currentColor; }
 #stufen { display: flex; gap: 8px; margin: 0 -16px 12px; padding: 0 16px; overflow-x: auto; scrollbar-width: none; }
 #stufen::-webkit-scrollbar { display: none; }
 #stufen button { flex: none; padding: 0 14px; border-radius: 22px; font-size: 14px; background: #eee5da; color: var(--leise); }

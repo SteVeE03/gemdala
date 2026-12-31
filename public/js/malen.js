@@ -1,6 +1,7 @@
 // Malansicht: Gesten, Steine setzen, Kamerafahrten, Steinleiste, Bildschleife.
 import { STEINE, SCHLIFFE, rgb, schriftfarbe } from './steine.js';
 import { treffer, griff } from './bild.js';
+import { Kippen } from './kippen.js';
 
 export const ZUGABE = 10;        // Trefferzugabe in CSS-Pixeln
 const WARTE_MS = 80, WARTE_PX = 6, TIPP_MS = 300;
@@ -17,6 +18,7 @@ export class Malen {
     this.zeiger = new Map();
     this.sicht = { x: 0, y: 0, s: 0.4, w: 0 };
     this.ruhig = matchMedia('(prefers-reduced-motion: reduce)');
+    this.kippen = new Kippen(window, () => this.offen && this.#wecke(250));
     const f = dom.flaeche;
     f.addEventListener('pointerdown', (e) => this.#runter(e));
     f.addEventListener('pointermove', (e) => this.#zieht(e));
@@ -66,7 +68,7 @@ export class Malen {
   schliesse() {
     if (!this.offen) return;
     this.#sichere();
-    this.offen = false; this.film = null; this.#brichAb();
+    this.offen = false; this.film = null; this.#brichAb(); this.kippen.aus();
     clearTimeout(this.wechsel); clearTimeout(this.pulsUhr);
     cancelAnimationFrame(this.anfrage); this.anfrage = 0;
     for (const p of this.zeichner.partikel) p.rest = 0;
@@ -420,6 +422,6 @@ export class Malen {
       this.welle = r < 0 ? -1 : r;
       if (r > 800) { this.wellenStart = 0; this.welle = -1; }
     }
-    this.zeichner.zeichne({ sicht: this.sicht, mx: this.mx, my: this.my, zeit, dt, gewaehlt: this.gewaehlt, welle: this.welle, ruhig: this.ruhig.matches, zahlen: !this.film, voll: this.fertig && !this.film, leiste: this.fertig && this.dom.leiste.hidden ? null : this.#leistenDaten() });
+    this.zeichner.zeichne({ sicht: this.sicht, mx: this.mx, my: this.my, zeit, dt, gewaehlt: this.gewaehlt, welle: this.welle, ruhig: this.ruhig.matches, kipp: this.ruhig.matches ? null : this.kippen.wert, zahlen: !this.film, voll: this.fertig && !this.film, leiste: this.fertig && this.dom.leiste.hidden ? null : this.#leistenDaten() });
   }
 }

@@ -130,8 +130,12 @@ const KOPF = `#version 300 es
 precision highp float; precision highp int; precision highp sampler2DArray;
 uniform vec2 u_flaeche; uniform vec4 u_sicht; uniform vec2 u_mitte; uniform float u_zeit; uniform int u_art;
 uniform int u_gewaehlt; uniform float u_welle; uniform float u_ruhig;
-const vec2 LICHT = vec2(-0.62, -0.78); const vec3 BRUCH = vec3(-.26, 0., .26);
+uniform vec3 u_kipp; // Schwerkraft auf dem Bildschirm, z = 1: Sensor an. Alles 0: die Steine funkeln von selbst
+const vec2 LICHT = vec2(-0.62, -0.78); const vec3 BRUCH = vec3(-.34, 0., .34);
 mat2 dreh(float w){ float c=cos(w), s=sin(w); return mat2(c,s,-s,c); }
+// Mit Sensor läuft die Uhr der Steine langsamer, das Kippen führt. Jeder Stein antwortet auf eine eigene Richtung.
+float uhr(){ return u_zeit*(1.-.6*u_kipp.z); }
+float kipp(float s){ return .55*dot(u_kipp.xy, vec2(cos(s*44.), sin(s*44.))); }
 vec4 schirm(vec2 p){ return vec4(p.x/u_flaeche.x*2.-1., 1.-p.y/u_flaeche.y*2., 0., 1.); }
 `;
 const STEIN_ATTR = `
@@ -139,8 +143,8 @@ layout(location=0) in vec2 e; layout(location=1) in vec4 ort; layout(location=2)
 float glanz(float s, vec2 p){
   // Zwei unabhängige Takte je Stein, ein Lichtband, das alle 13 s schräg über das Bild zieht, und ein Aufblitzen beim Landen
   float a = fract(s*7.31), b = fract(s*13.7), c = fract(s*41.3);
-  float g = max(pow(max(0., sin(u_zeit*(.6+.6*a) + s*97.)), 34.), .85*pow(max(0., sin(u_zeit*(1.+.7*b) + s*211.)), 64.));
-  float band = mod(dot(p, vec2(.8,.6)) - u_zeit*150., 1950.) - 975.;
+  float g = max(pow(max(0., sin(uhr()*(.6+.6*a) + s*97. + kipp(s)*14.)), 34.), .85*pow(max(0., sin(uhr()*(1.+.7*b) + s*211. + kipp(b)*17.)), 64.));
+  float band = mod(dot(p, vec2(.8,.6)) - uhr()*150. + (u_kipp.x+u_kipp.y)*770., 1950.) - 975.;
   g += .85*exp(-band*band/11000.)*smoothstep(.25, .8, c);
   float seit = u_zeit-flug.x-${FLUGDAUER}; g += step(0., seit)*exp(-seit*3.2)*.9;
   float w = (length(p)-u_welle)/42.; return min(1.5, g + 1.2*exp(-w*w)*step(0., u_welle)*(.5+.5*b));
@@ -205,7 +209,7 @@ void main(){
     float k = clamp(diff*.62+.3+.22*max(0., dot(n, -LICHT)), 0., 1.);
     f = k<.5 ? mix(fd, fm, smoothstep(-.1,.5,k)) : mix(fm, fh, (k-.5)*1.5);
     f += pow(max(0., dot(N,H)), 46.)*.95;
-    vec2 lauf = vec2(cos(u_zeit*.7+s*40.), sin(u_zeit*.9+s*23.))*.34;
+    vec2 lauf = vec2(cos(uhr()*.7+s*40.), sin(uhr()*.9+s*23.))*.34 + u_kipp.xy*.4;
     vec2 hin = n0-lauf; f += pow(max(0., 1.-length(hin)*1.15), 5.)*.45;
     vec3 lustre = .5+.5*cos(6.283*(vec3(0.,.33,.67) + n.x*.5 + n.y*.35 + s*3. + u_zeit*.07)); f *= bunt>.5 ? vec3(1.) : .96+.075*lustre;
     if(bunt>.5){ vec3 r = .5+.5*cos(6.283*(vec3(0.,.33,.67)+ n.x*.42+n.y*.3+s*2.+u_zeit*.03)); f = mix(f, f*(.74+.42*r), .55); }
@@ -213,24 +217,31 @@ void main(){
   } else {
     // Glasdiamant: vorn die Facetten, durch die Tafel gespiegelt die Unterseite, je Farbkanal leicht versetzt gebrochen.
     // Linear in Kennung und Neigung, damit an Facettenkanten keine falschen hellen Linien entstehen.
-    float ph = s*17. + u_zeit*(.42+.3*s) + u_sicht.w*2.;
+    float ph = s*17. + kipp(s)*7. + uhr()*(.42+.3*s) + u_sicht.w*2.;
     vec4 t2 = lies(-q*.62); vec2 n2 = t2.rg*2.-1.;
     float tafel = 1.-smoothstep(.12, .42, length(n0));
+    if(int(schicht+.5)==4){
+      // Prinzessschliff: Durch die Tafel des Quadrats sieht man einen Stern aus zweimal acht Facetten
+      float ring = step(.5, max(abs(q.x)+abs(q.y)*.41, abs(q.y)+abs(q.x)*.41)), k = floor(atan(q.y, q.x)*1.27324+8.+ring*.5), m = (k+.5-ring*.5)*.7854;
+      n2 = vec2(cos(m), sin(m))*(mod(k, 2.)<.5 ? .2 : -.17); t2.a = .3+.42*fract(k*.381+ring*.47);
+      tafel = 1.15-1.15*smoothstep(.66, .7, max(abs(q.x), abs(q.y)));
+    }
     vec3 vorn = .5 + (t.a-.5)*(1.1+.35*sin(ph*1.7)) + .74*(n0.x*cos(ph+BRUCH) + n0.y*sin(ph+BRUCH));
     vec3 innen = .5 + (t2.a-.5)*1.25 - .95*(n2.x*cos(ph*1.3+BRUCH*1.6) + n2.y*sin(ph*1.3+BRUCH*1.6));
     vec3 v = mix(vorn, innen, tafel*.62*(1.-klein));
     v = mix(vec3(clamp(diff*.78+.14, 0., 1.)), v, mix(.72, .5, klein));
-    v = mix(smoothstep(.14, .86, v), vec3(.56+.44*(s-.5)+.24*sin(u_zeit*(.7+.6*s)+s*70.)), klein*.6);
+    v = mix(smoothstep(.24, .78, v), vec3(.56+.44*(s-.5)+.24*sin(uhr()*(.7+.6*s)+s*70.+kipp(s)*12.)), klein*.6);
     // Dunkle Tiefe, satte Mitte, klares Licht: der Sprung dazwischen macht das Glas
-    vec3 licht = mix(fh, vec3(1.), .42);
-    f = mix(mix(fd*.85, fm, smoothstep(0., .5, v)), licht, pow(clamp(v*2.-1., 0., 1.), vec3(1.25)));
-    f += fm*.12;
+    float farbig = smoothstep(.18, .3, max(fm.r, max(fm.g, fm.b))); // Onyx bleibt schwarz
+    vec3 licht = mix(fh*mix(.7, 1., farbig), vec3(1.), .42*farbig);
+    f = mix(mix(fd*.6, fm, smoothstep(.04, .5, v)), licht, pow(clamp(v*2.-1., 0., 1.), vec3(1.7)));
+    f += fm*.1;
     float facette = v.g;
-    f += smoothstep(.84, 1., facette)*max(0.,diff)*.6*(1.-klein);
+    f += smoothstep(.9, 1., facette)*max(0.,diff)*.75*farbig*(1.-klein);
     // Einzelne Facetten blitzen in Regenbogenfarben. Kennung unverwaschen lesen und an den Kanten ausblenden.
     float id = texelFetch(u_schliff, ivec3(clamp((q/${RAND}*.5+.5)*${TEX}., 0., ${TEX - 1}.), int(schicht+.5)), 0).a;
     float fest = (1.-smoothstep(.015, .05, abs(t.a-id)))*(1.-klein);
-    float zuck = pow(max(0., sin(u_zeit*(.9+1.1*fract(id*9.7+s)) + id*61. + s*83.)), 10.);
+    float zuck = pow(max(0., sin(uhr()*(.9+1.1*fract(id*9.7+s)) + id*61. + s*83. + kipp(fract(id*9.7+s))*16.)), 10.);
     vec3 feuer = .5+.5*cos(6.283*(vec3(0.,.33,.67) + id*3. + s*5. + u_zeit*.05));
     f = mix(f, .5+feuer*.62, zuck*fest*.85);
     // Aufleuchten: satte Farbe mit weißem Kern. Nur Weiß sähe auf hellem Papier blass aus.
@@ -313,6 +324,9 @@ in vec2 q; flat in vec4 f; out vec4 aus;
 void main(){ float a=clamp((1.-abs(q.x)-abs(q.y))*2.2,0.,1.)*f.a; aus=vec4(f.rgb*a,a); }`;
 
 // ------------------------------------------------------------ Zeichner
+
+/** Ohne Facetten? Onyx und Türkis bekommen im Quadrat welche, sonst fielen sie im Mosaik als matte Kissen heraus. */
+const glatt = (p) => +(STEINE[p.stein].art === 'cabochon' && !(p.schliff === 'quadrat' && ['onyx', 'tuerkis'].includes(p.stein)));
 
 export class Zeichner {
   constructor(flaeche) {
@@ -399,7 +413,7 @@ export class Zeichner {
     const gl = this.gl, a = new Float32Array(steine.length * 8), f = new Float32Array(steine.length * 4);
     steine.forEach((s, i) => {
       const p = paare[s.z];
-      a.set([s.x, s.y, s.w, s.saat ?? streu(i + 1, 3), s.l, s.b, SCHLIFF_NAMEN.indexOf(p.schliff) + (STEINE[p.stein].art === 'cabochon' ? 8 : 0), s.z], i * 8);
+      a.set([s.x, s.y, s.w, s.saat ?? streu(i + 1, 3), s.l, s.b, SCHLIFF_NAMEN.indexOf(p.schliff) + 8 * glatt(p), s.z], i * 8);
       f[i * 4] = -100; f[i * 4 + 3] = gesetzt[i];
     });
     gl.bindBuffer(gl.ARRAY_BUFFER, satz.fest); gl.bufferData(gl.ARRAY_BUFFER, a, gl.DYNAMIC_DRAW);
@@ -434,6 +448,7 @@ export class Zeichner {
     if (u.u_sicht) gl.uniform4f(u.u_sicht, o.sicht.x, o.sicht.y, o.sicht.s, o.sicht.w);
     if (u.u_mitte) gl.uniform2f(u.u_mitte, o.mx, o.my);
     if (u.u_zeit) gl.uniform1f(u.u_zeit, o.zeit);
+    if (u.u_kipp) gl.uniform3fv(u.u_kipp, o.kipp ? [...o.kipp, 1] : [0, 0, 0]);
     if (u.u_ruhig) gl.uniform1f(u.u_ruhig, o.ruhig ? 1 : 0);
     if (u.u_gewaehlt) gl.uniform1i(u.u_gewaehlt, o.gewaehlt ?? -1);
     if (u.u_welle) gl.uniform1f(u.u_welle, o.welle ?? -1);
@@ -449,7 +464,7 @@ export class Zeichner {
       this.farbenVon = paare;
       this.farbdaten = [0, 1, 2].map((k) => { const a = new Float32Array(48); paare.forEach((p, i) => a.set(rgb(STEINE[p.stein].farben[k]).map((v) => v / 255), i * 3)); return a; });
       this.wesen = new Float32Array(32);
-      paare.forEach((p, i) => { this.wesen[i * 2] = STEINE[p.stein].art === 'cabochon' ? 1 : 0; this.wesen[i * 2 + 1] = p.stein === 'opal' ? 1 : 0; });
+      paare.forEach((p, i) => { this.wesen[i * 2] = glatt(p); this.wesen[i * 2 + 1] = p.stein === 'opal' ? 1 : 0; });
     }
     if (u.u_dunkel) gl.uniform3fv(u.u_dunkel, this.farbdaten[0]);
     gl.uniform3fv(u.u_mittel, this.farbdaten[1]);
@@ -496,7 +511,7 @@ export class Zeichner {
       this.leisteVon = o.paare; this.leisteDaten = new Float32Array(L.steine.length * 8);
     }
     const a = this.leisteDaten;
-    L.steine.forEach((s, i) => { const p = o.paare[s.z]; a.set([s.x, s.y, s.w, 0.13 + i * 0.077, s.l, s.b, SCHLIFF_NAMEN.indexOf(p.schliff) + (STEINE[p.stein].art === 'cabochon' ? 8 : 0), s.z], i * 8); });
+    L.steine.forEach((s, i) => { const p = o.paare[s.z]; a.set([s.x, s.y, s.w, 0.13 + i * 0.077, s.l, s.b, SCHLIFF_NAMEN.indexOf(p.schliff) + 8 * glatt(p), s.z], i * 8); });
     gl.bindBuffer(gl.ARRAY_BUFFER, this.ablage.fest); gl.bufferSubData(gl.ARRAY_BUFFER, 0, a);
     const fest = { ...o, sicht: { x: 0, y: 0, s: 1, w: 0 }, mx: 0, my: 0, welle: -1 };
     const us = this.#nutze('stein', fest);

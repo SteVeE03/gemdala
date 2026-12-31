@@ -41,3 +41,13 @@ test('Gruppe „frei“: Orte und Drehung in Tausendstel', () => {
   const b = { gruppen: [{ art: 'frei', z: 0, l: 9, b: 9, n: 2, p: [1, 2, 0, 3, 4, 500] }] };
   assert.deepEqual(ausrollen(b).map((s) => [s.x, s.y, s.w]), [[1, 2, 0], [3, 4, 0.5]]); assert.equal(anzahl(b), 2);
 });
+test('Quadratbilder: nur Quadratschliff, gleich groß, lückenloses Raster', () => {
+  const q = katalog.filter((b) => b.art === 'quadrat');
+  assert.ok(q.length >= 6);
+  for (const b of q) {
+    assert.ok(b.steine.every((p) => p.schliff === 'quadrat'), b.id);
+    const st = ausrollen(b), n = Math.sqrt(st.length);
+    assert.ok(Number.isInteger(n) && st.every((s) => s.l === st[0].l && s.b === s.l && s.w === 0), b.id);
+    assert.equal(new Set(st.map((s) => `${Math.round((s.x / 990 + 0.5) * n - 0.5)} ${Math.round((s.y / 990 + 0.5) * n - 0.5)}`)).size, st.length, b.id);
+  }
+});

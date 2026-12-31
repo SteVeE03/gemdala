@@ -6,7 +6,9 @@ A calm gem-painting game for the browser. Pick a number, swipe, and sparkling st
 
 ![Replay of a finished picture: an owl appears gem by gem](docs/replay.webp)
 
-- **130 pictures**, from small mandalas with fewer than 200 gems to scenes with more than 4,000 gems
+- **136 pictures**, from small mandalas with fewer than 200 gems to scenes with more than 4,000 gems
+- **Square-gem mosaics** that look like classic diamond painting
+- **Gems sparkle when you tilt your phone**, if you allow the motion sensor
 - **Endless new mandalas** from a built-in generator
 - **No ads, no account, no tracking.** Everything stays in your browser
 - **Works offline** after the first visit and can be installed to the home screen
@@ -43,6 +45,7 @@ A picture is a short list of *groups* (rings, lines, arcs, grids) instead of tho
 | `public/js/generator.js` | mandalas and patterns |
 | `public/js/zeichner.js` | WebGL2 drawing |
 | `public/js/malen.js` | gestures and game flow |
+| `public/js/kippen.js` | sparkle on tilt |
 | `public/js/stand.js` | saving progress |
 | `werkzeug/` | tools that build the picture catalogue and gem textures |
 
