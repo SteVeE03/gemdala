@@ -119,7 +119,7 @@ export class Malen {
       const x = b + FACH * (z + 0.5), wahl = z === this.gewaehlt, a = SCHLIFFE[p.schliff];
       const l = Math.min(47, 38 * Math.sqrt(a)) * (wahl ? 1.1 : 0.94);
       const quer = p.schliff === 'navette' || p.schliff === 'baguette';
-      steine.push({ x, y: r.top + 36, l, b: l / a, z, w: quer ? 0 : a > 1 || p.schliff === 'herz' ? (p.schliff === 'herz' ? Math.PI / 2 : -Math.PI / 2) : 0 });
+      steine.push({ x, y: r.top + 36, l, b: l / a, z, w: quer ? 0 : a !== 1 || p.schliff === 'herz' ? (p.schliff === 'herz' ? Math.PI / 2 : -Math.PI / 2) : 0 });
       marken.push({ x, y: r.top + 82, r: 16, anteil: 1 - this.frei[z].size / this.anzahl[z], wahl: wahl ? 1 : 0, fertig: this.frei[z].size ? 0 : 1, z });
     });
     return { oben: r.top, steine, marken };

@@ -6,7 +6,8 @@ A calm gem-painting game for the browser. Pick a number, swipe, and sparkling st
 
 ![Replay of a finished picture: an owl appears gem by gem](docs/replay.webp)
 
-- **136 pictures**, from small mandalas with fewer than 200 gems to scenes with more than 4,000 gems
+- **136 pictures**, from small mandalas with about 200 gems to scenes with more than 4,000 gems
+- **Nine cuts in many sizes**: triangles, squares, ovals, baguettes, hearts and more fit together like real jewelry, with up to 32 numbers per picture
 - **Square-gem mosaics** that look like classic diamond painting
 - **Gems sparkle when you tilt your phone**, if you allow the motion sensor
 - **Endless new mandalas** from a built-in generator
@@ -51,11 +52,13 @@ A picture is a short list of *groups* (rings, lines, arcs, grids) instead of tho
 
 Names and comments in the code are German, because the app started as a private German one. The interface is English.
 
-After changing anything in `public/`, run `node werkzeug/stempel.mjs` so installed copies notice the update. Tests need Node 22 and take about a minute:
+After changing anything in `public/`, run `node werkzeug/stempel.mjs` so installed copies notice the update. The quick tests need Node 22 and take less than a minute:
 
 ```bash
-node --test
+node --test test/k*.test.js test/malen.test.js test/schliffe.test.js
 ```
+
+`node --test` runs everything. That takes several minutes, because it also generates and checks more than a thousand fresh pictures.
 
 ## Good to know
 

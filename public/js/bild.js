@@ -1,5 +1,5 @@
 // Bildformat: Gruppen zu einzelnen Steinen ausrollen, Bilder prüfen, Treffer finden.
-import { STEINE, SCHLIFFE, umriss } from './steine.js';
+import { STEINE, SCHLIFFE, MAX_ZAHLEN, umriss } from './steine.js';
 
 /** Rollt die Gruppen eines Bildes zu Steinen aus. Die Reihenfolge ist der Schlüssel zum Spielstand. */
 export function ausrollen(bild) {
@@ -59,7 +59,7 @@ export function ecken(s, schliff, luft = 0) {
   return umriss(schliff).map(([x, y]) => [s.x + x * hl * c - y * hb * n, s.y + x * hl * n + y * hb * c]);
 }
 
-const eckig = { quadrat: 1, baguette: 1, kissen: 1 };
+const eckig = { quadrat: 1, baguette: 1, kissen: 1, trillion: 1 };
 /** Radius des kleinsten Kreises um die Mitte, der den Stein sicher enthält. */
 export const umkreis = (s, schliff) => (eckig[schliff] ? Math.hypot(s.l, s.b) : Math.max(s.l, s.b) * (schliff === 'herz' ? 1.2 : 1)) / 2;
 
@@ -110,10 +110,10 @@ export class Raster {
 }
 
 export const STUFEN = {
-  kurz: { name: 'Short', steine: [150, 300], zahlen: [4, 6] },
-  mittel: { name: 'Medium', steine: [500, 900], zahlen: [6, 9] },
-  lang: { name: 'Long', steine: [1500, 2500], zahlen: [8, 12] },
-  meister: { name: 'Master', steine: [2600, 3800], zahlen: [12, 16] },
+  kurz: { name: 'Short', steine: [150, 300], zahlen: [4, 9] },
+  mittel: { name: 'Medium', steine: [500, 900], zahlen: [6, 14] },
+  lang: { name: 'Long', steine: [1500, 2500], zahlen: [8, 20] },
+  meister: { name: 'Master', steine: [2600, 3800], zahlen: [12, MAX_ZAHLEN] },
 };
 
 /** Nur die Form: Lässt sich das Bild gefahrlos anzeigen? */

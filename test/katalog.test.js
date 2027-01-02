@@ -51,3 +51,20 @@ test('Quadratbilder: nur Quadratschliff, gleich groß, lückenloses Raster', () 
     assert.equal(new Set(st.map((s) => `${Math.round((s.x / 990 + 0.5) * n - 0.5)} ${Math.round((s.y / 990 + 0.5) * n - 0.5)}`)).size, st.length, b.id);
   }
 });
+
+test('Formen sind gemischt: höchstens 80 % rund, mindestens vier Schliffe', () => {
+  for (const b of katalog.filter((b) => b.art !== 'quadrat')) {
+    const z = {}; for (const s of ausrollen(b)) { const f = b.steine[s.z].schliff; z[f] = (z[f] ?? 0) + 1; }
+    const alle = Object.values(z).reduce((a, n) => a + n, 0);
+    assert.ok((z.rund ?? 0) / alle <= 0.8 && Object.keys(z).length >= 4, `${b.titel}: ${JSON.stringify(z)}`);
+  }
+});
+
+test('Titel mit Stein- oder Farbnamen zeigen diese Farbe', () => {
+  const soll = { 'Gold Coins': 'citrin', 'Lime Blossom': 'peridot', 'Ruby Crown': 'rubin', 'Emerald Palace': 'smaragd', 'Garnet Wreath': 'granat', 'Royal Blue': 'saphir', 'Lemon Garden': 'citrin', 'Emerald Sun': 'smaragd', 'Turquoise Dream': 'tuerkis', 'Amethyst Garden': 'amethyst' };
+  for (const [titel, stein] of Object.entries(soll)) {
+    const b = katalog.find((x) => x.titel === titel); let da = 0, alle = 0;
+    for (const s of ausrollen(b)) { const f = s.l * s.b; alle += f; if (b.steine[s.z].stein === stein) da += f; }
+    assert.ok(da / alle >= 0.2, `${titel}: ${stein} nur ${Math.round(100 * da / alle)} %`);
+  }
+});

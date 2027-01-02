@@ -1,5 +1,5 @@
 // Erzeugt Mandalas und Muster im Bildformat. Ohne Browser-Objekte, wiederholbar über eine Startzahl.
-import { STEINE, SCHLIFFE, rgb } from './steine.js';
+import { STEINE, SCHLIFFE, MAX_ZAHLEN, rgb } from './steine.js';
 import { ausrollen, ecken, ueberlappt, umkreis, Raster, STUFEN } from './bild.js';
 
 const PI = Math.PI;
@@ -56,12 +56,15 @@ const lab = (() => {
 })();
 export const abstand = (a, b) => Math.hypot(...lab(a).map((v, i) => v - lab(b)[i]));
 
+/** So viel größer darf der Kasten sein, damit die Fläche der eines Rechtecks gleicht. */
+const FUELLE = { trillion: 1.25, navette: 1.2, tropfen: 1.15, oval: 1.1, herz: 1.2 };
+
 const r2 = (v) => Math.round(v * 100) / 100;
 const r5 = (v) => Math.round(v * 1e5) / 1e5;
 
 /** Sammelt Gruppen und nimmt nur auf, was nirgends überlappt und im Feld bleibt. */
 export class Bau {
-  constructor(paare, luft) { Object.assign(this, { paare, luft, gruppen: [], raster: new Raster(40), zahl: 0 }); }
+  constructor(paare, luft, hoechstens = MAX_ZAHLEN) { Object.assign(this, { paare, luft, hoechstens, gruppen: [], raster: new Raster(40), zahl: 0 }); }
 
   /** Nimmt alle Gruppen auf oder keine. `sektor`: so viele Kopien je Ring sind gleichwertig. */
   setze(gruppen, sektor = 1) {
@@ -129,8 +132,32 @@ export class Bau {
     return beste;
   }
 
-  /** Füllt freie Stellen mit runden Steinen. bahn(p, d) liefert die Gruppen aller gleichwertigen Orte. */
-  fuelle(punkte, dMin, dMax, hoechstens, bahn, sektor) {
+  /** Nummer des Steins in diesem Schliff, bei Bedarf neu; -1, wenn das Bild schon genug Zahlen hat. */
+  paar(stein, schliff) {
+    const z = this.paare.findIndex((p) => p.stein === stein && p.schliff === schliff);
+    return z >= 0 || this.paare.length >= this.hoechstens ? z : this.paare.push({ stein, schliff }) - 1;
+  }
+
+  /**
+   * Setzt den größten Stein, der in die Lücke passt: Dreiecke, Quadrate und Navetten füllen Zwickel besser als Kreise.
+   * x, y, dreh: Ort und Grundrichtung. d: Durchmesser des Kreises, der sicher passt. lege(z, l, b, w) liefert die Gruppen aller gleichwertigen Orte.
+   */
+  schmiege(nummern, x, y, dreh, d, winkel, lege, sektor, hoechstens = 2.4) {
+    for (let f = hoechstens; f >= 1.05; f *= 0.84) for (const z of nummern) {
+      const a = SCHLIFFE[this.paare[z].schliff], b = d * Math.sqrt((f * PI) / 4 / a) * (FUELLE[this.paare[z].schliff] ?? 1);
+      if (Math.min(b, b * a) < 7.5) continue;
+      for (const w of winkel) {
+        // Erst nur den einen Stein prüfen, das verwirft fast alle Versuche schnell
+        const s = { z, x, y, w: dreh + w, l: b * a, b }, schliff = this.paare[z].schliff, r = umkreis(s, schliff);
+        if (this.raster.nahe(x, y, r + this.luft).some((t) => ueberlappt(s, schliff, t, this.paare[t.z].schliff, this.luft))) continue;
+        if (this.setze(lege(z, b * a, b, w), sektor)) return true;
+      }
+    }
+    return false;
+  }
+
+  /** Füllt freie Stellen mit runden Steinen. bahn(p, d) liefert die Gruppen aller gleichwertigen Orte. form(p, d) darf vorher etwas Passenderes setzen. */
+  fuelle(punkte, dMin, dMax, hoechstens, bahn, sektor, form) {
     let offen = punkte.map((p) => ({ p, f: this.frei(p.x, p.y, dMax / 2) })).filter((o) => o.f >= dMin / 2);
     offen.sort((a, b) => b.f - a.f || a.p.rang - b.p.rang);
     while (offen.length && this.zahl < hoechstens) {
@@ -143,6 +170,7 @@ export class Bau {
         offen.splice(i < 0 ? offen.length : i, 0, o);
         continue;
       }
+      if (form?.(o.p, 2 * f)) continue;
       // Nur wenige Größen, das wirkt ruhiger
       let d = dMin;
       while (d * 1.35 <= 2 * f && d * 1.35 <= dMax) d *= 1.35;
@@ -174,7 +202,7 @@ function planePaare(zufall, stufe, palette) {
   for (let k = 0; k < [3, 4, 6, 7][i]; k++) dazu(farben[k % farben.length], gross[k % gross.length]);
   const kachel = mische(zufall, ['quadrat', 'baguette', 'kissen']);
   for (let k = 0; k < [1, 2, 2, 3][i]; k++) dazu(k === 2 ? haupt[1] : k ? haupt[haupt.length - 1] : wahl(zufall, [haupt[0], akzent[0]]), kachel[k]);
-  return paare.slice(0, STUFEN[stufe].zahlen[1]);
+  return paare.slice(0, [6, 9, 12, 16][i]);
 }
 
 /** Sucht ein Paar mit einem der Schliffe, das sich von der Nachbarfarbe abhebt. */
@@ -201,12 +229,25 @@ function abschluss(bau) {
 // Das Bild würde leerer statt voller und der nächste Versuch noch kleiner, ohne Ende.
 const KLEINST = { kurz: 0.29, mittel: 0.47, lang: 0.69, meister: 0.84 };
 
-function bis(stufe, zufall, art, versuch) {
+/** Dreiecke, Quadrate und Navetten für die Lücken, in den Farben des Bildes. */
+function planeFuellung(bau, zufall, stufe, palette) {
+  const P = PALETTEN[palette], i = { kurz: 0, mittel: 1, lang: 2, meister: 3 }[stufe];
+  const farben = mische(zufall, [...P.haupt, ...P.akzent, ...P.ruhe]), formen = ['trillion', 'quadrat', 'navette', 'trillion', 'oval', 'trillion'];
+  return Array.from({ length: [2, 3, 4, 6][i] }, (_, k) => bau.paar(farben[k % farben.length], formen[k])).filter((z) => z >= 0);
+}
+/** Die zwei Füllsteine, die sich am besten von den Nachbarn abheben. */
+const klarste = (bau, nummern, x, y, d) => {
+  const nah = bau.raster.nahe(x, y, d * 1.5).filter((t) => Math.hypot(t.x - x, t.y - y) < d + t.l / 2);
+  const wert = (z) => Math.min(45, ...nah.map((t) => abstand(bau.paare[z].stein, bau.paare[t.z].stein)));
+  return nummern.map((z) => [wert(z), z]).sort((a, b) => b[0] - a[0]).slice(0, 2).map((e) => e[1]);
+};
+
+function bis(stufe, zufall, art, versuch, fest) {
   const namen = Object.keys(PALETTEN).filter((p) => stufe !== 'meister' || PALETTEN[p].bunt);
   const [n0, n1] = STUFEN[stufe].steine, [z0] = STUFEN[stufe].zahlen;
   let faktor = 1;
   for (let i = 0; i < 60; i++) {
-    const palette = wahl(zufall, namen);
+    const gewuerfelt = wahl(zufall, namen), palette = fest ?? gewuerfelt;
     const bau = versuch(palette, faktor);
     const { steine, gruppen } = abschluss(bau);
     if (bau.zahl > n1) { faktor *= Math.min(1.25, Math.sqrt(bau.zahl / n1) * 1.05); continue; }
@@ -220,16 +261,18 @@ function bis(stufe, zufall, art, versuch) {
 
 // ---------------------------------------------------------------- Mandala
 
-export function mandala(stufe, zufall) {
+// `spiel` ist ein zweiter Zufall nur für Formen und Größen. So bleiben Farben und Aufbau eines Bildes dieselben.
+export function mandala(stufe, zufall, spiel, fest) {
   return bis(stufe, zufall, 'mandala', (palette, faktor) => {
     const paare = planePaare(zufall, stufe, palette);
     const n = wahl(zufall, { kurz: [8, 8, 10, 12], mittel: [8, 10, 12, 12], lang: [10, 12, 12, 16], meister: [12, 16, 16] }[stufe]);
     const u = { kurz: 27, mittel: 16.5, lang: 11.2, meister: 9.1 }[stufe] * faktor; // Durchmesser einer gewöhnlichen Perle
-    const bau = new Bau(paare, Math.max(0.8, u * 0.05));
+    const bau = new Bau(paare, Math.max(0.8, u * 0.05), STUFEN[stufe].zahlen[1]), grundzahl = paare.length;
+    const fuellung = planeFuellung(bau, spiel, stufe, palette);
     const R = 484, benutzt = new Set();
     let phase = 0, neben = null, r = 0;
 
-    const nimm = (...schliffe) => waehlePaar(zufall, paare, schliffe, neben, benutzt);
+    const nimm = (...schliffe) => waehlePaar(zufall, paare.slice(0, grundzahl), schliffe, neben, benutzt);
     const merke = (z) => { benutzt.add(z); neben = paare[z].stein; };
     const fein = () => (paare[0].stein === neben || (zufall() < 0.35 && paare[1].schliff === 'rund') ? 1 : 0);
     /** Stein im Sektor: rho nach außen, t quer dazu. Liegt er neben der Achse, kommt sein Spiegelbild dazu. */
@@ -245,15 +288,15 @@ export function mandala(stufe, zufall) {
       return 0;
     };
     /** Perlen in gleichen Abständen entlang einer Kurve p(s), s von 0 bis 1. Kurve beginnt und endet auf der Achse. */
-    const kette = (ph, p, d, z, endeAufAchse = true) => {
+    const kette = (ph, p, d, z, endeAufAchse = true, groesse = () => 1) => {
       const N = 240, weg = [0];
-      for (let i = 1; i <= N; i++) { const a = p((i - 1) / N), b = p(i / N); weg.push(weg[i - 1] + Math.hypot(a[0] - b[0], a[1] - b[1])); }
+      for (let i = 1; i <= N; i++) { const a = p((i - 1) / N), b = p(i / N); weg.push(weg[i - 1] + Math.hypot(a[0] - b[0], a[1] - b[1]) / groesse((i - 0.5) / N)); }
       const m = Math.max(2, Math.floor(weg[N] / (d * 1.12))), g = [];
       for (let i = 0, k = 1; i <= m; i++) {
         const ziel = (weg[N] * i) / m;
         while (k < N && weg[k] < ziel) k++;
-        const [rho, t] = p((k - 1 + (ziel - weg[k - 1]) / (weg[k] - weg[k - 1])) / N);
-        if (i === m && endeAufAchse) g.push(...ort(ph, rho, 0, 0, d, d, z)); else g.push(...ort(ph, rho, i === 0 ? 0 : t, 0, d, d, z));
+        const s = (k - 1 + (ziel - weg[k - 1]) / (weg[k] - weg[k - 1])) / N, [rho, t] = p(s), e = d * groesse(s);
+        if (i === m && endeAufAchse) g.push(...ort(ph, rho, 0, 0, e, e, z)); else g.push(...ort(ph, rho, i === 0 ? 0 : t, 0, e, e, z));
       }
       return g;
     };
@@ -263,15 +306,45 @@ export function mandala(stufe, zufall) {
         const z = nimm('rund'); if (z < 0) return 0;
         const d0 = Math.min(u * wahl(zufall, [0.85, 1, 1.35]), platz);
         const m = n * Math.max(1, Math.round((2 * PI * (r + d0 / 2)) / (d0 * 1.14) / n));
+        const anders = spiel() < 0.85 && r > u * 2 ? baender.abwechslung(z, d0, platz) : 0;
+        if (anders) { merke(z); return anders; }
         let d = d0;
         const ok = passend((f) => { d = Math.min(d0 * 1.15, 2 * (r + d0 / 2) * Math.sin(PI / m) * 0.94) * f; return [{ art: 'ring', z, l: d, b: d, n: m, r: r + d / 2, a: phase }]; }, 4);
         if (ok) merke(z);
         return ok ? d : 0;
       },
+      /** Steht statt einer Perlenreihe: gleiche Farbe, andere Form oder Größe. 0: passt nicht. */
+      abwechslung(z, d, platz) {
+        const stein = paare[z].stein, rund = (b) => n * Math.max(1, Math.floor((2 * PI * r) / b / n));
+        const arten = {
+          quadrat() {
+            const q = bau.paar(stein, 'quadrat'), b = Math.min(d * wahl(spiel, [1, 1.35]), platz - bau.luft), m = rund(b * 1.08);
+            return q < 0 ? 0 : b * passend((f) => [{ art: 'ring', z: q, l: b * f, b: b * f, n: m, r: r + (b * f) / 2 + bau.luft, a: phase }], 5);
+          },
+          dreieck() {
+            // Spitze außen, Spitze innen, ineinander verzahnt
+            const q = bau.paar(stein, 'trillion'), b = Math.min(d * wahl(spiel, [1.5, 1.9]), platz - bau.luft), m = rund(b * 1.5), m2 = r + b / 2 + bau.luft;
+            const g = (f, w, a) => ({ art: 'ring', z: q, l: b * 0.94 * f, b: b * f, n: m, r: m2, a: phase + a, rot: w });
+            return q < 0 ? 0 : b * passend((f) => [g(f, 0, 0), g(f, PI, PI / m)], 6);
+          },
+          laengs() {
+            const s = wahl(spiel, ['oval', 'navette', 'baguette']), q = bau.paar(stein, s), a = SCHLIFFE[s], b = Math.min(d * (s === 'oval' ? 1.4 : 1.1), platz - bau.luft), m = rund(b * a * 1.08);
+            return q < 0 ? 0 : b * passend((f) => [{ art: 'ring', z: q, l: b * a * f, b: b * f, n: m, r: r + (b * f) / 2 + bau.luft, a: phase, rot: PI / 2 }], 6);
+          },
+          grossKlein() {
+            const ruhig0 = paare[0].stein === stein ? 1 : 0, D = Math.min(d * wahl(spiel, [1.7, 2.1]), platz), k = Math.max(7, d * 0.7), m = rund((D + k) * 1.08);
+            return D * passend((f) => [{ art: 'ring', z, l: D * f, b: D * f, n: m, r: r + D / 2, a: phase }, { art: 'ring', z: ruhig0, l: k * f, b: k * f, n: m, r: r + D / 2, a: phase + PI / m }], 5);
+          },
+        };
+        for (const k of mische(spiel, Object.keys(arten)).slice(0, 2)) { const h = arten[k](); if (h) return h; }
+        return 0;
+      },
       doppel(platz) {
         const z = nimm('rund'); if (z < 0) return 0;
         const d = u * 0.95; if (platz < 1.9 * d) return 0;
         const m = n * Math.max(1, Math.floor((2 * PI * (r + d / 2)) / (d * 1.12) / n));
+        const anders = spiel() < 0.8 ? baender.abwechslung(z, d * 1.3, platz) : 0;
+        if (anders) { merke(z); return anders; }
         const zz = fein();
         if (!bau.setze([{ art: 'ring', z, l: d, b: d, n: m, r: r + d / 2, a: phase }], n)) return 0;
         merke(z);
@@ -325,7 +398,8 @@ export function mandala(stufe, zufall) {
         if (w < d * 1.3) return 0;
         const z = nimm('rund'), spitz = 0.8 + zufall() * 0.5;
         const p = (s) => [r + d / 2 + s * (H - d), w * Math.sin(PI * s ** spitz) ** 0.85];
-        if (!bau.setze(kette(phase, p, d, z), n)) return 0;
+        // Perlen wachsen zur Blattmitte hin, wie bei einer Verlaufskette
+        if (!bau.setze(kette(phase, p, d, z, true, (s) => 0.85 + 0.55 * Math.sin(PI * s)), n) && !bau.setze(kette(phase, p, d, z), n)) return 0;
         merke(z);
         const zi = nimm('tropfen', 'navette', 'oval');
         if (zi >= 0) {
@@ -419,21 +493,25 @@ export function mandala(stufe, zufall) {
       const z = bau.fuellfarbe(p.x, p.y, d);
       return p.achse ? [{ art: 'ring', z, l: d, b: d, n, r: p.rho, a: p.w }]
         : [{ art: 'ring', z, l: d, b: d, n, r: p.rho, a: p.w }, { art: 'ring', z, l: d, b: d, n, r: p.rho, a: -p.w }];
-    }, n);
+    }, n, (p, d) => bau.schmiege(klarste(bau, fuellung, p.x, p.y, d), p.x, p.y, p.w, Math.min(d, u * 2.6), p.achse ? [0, PI] : [0, PI, PI / 3, -PI / 3, 2 * PI / 3, -2 * PI / 3], (z, l, b, w) => (p.achse
+      ? [{ art: 'ring', z, l, b, n, r: p.rho, a: p.w, rot: w }] : [{ art: 'ring', z, l, b, n, r: p.rho, a: p.w, rot: w }, { art: 'ring', z, l, b, n, r: p.rho, a: -p.w, rot: -w }]), n));
     return bau;
-  });
+  }, fest);
 }
 
 // ---------------------------------------------------------------- Muster
 
-export function muster(stufe, zufall) {
+const WINKEL = Array.from({ length: 8 }, (_, i) => (i * PI) / 4);
+
+export function muster(stufe, zufall, spiel, fest) {
   return bis(stufe, zufall, 'muster', (palette, faktor) => {
     const paare = planePaare(zufall, stufe, palette);
     const u = { kurz: 30, mittel: 17.5, lang: 11.5, meister: 9.4 }[stufe] * faktor;
-    const bau = new Bau(paare, Math.max(0.8, u * 0.05));
+    const bau = new Bau(paare, Math.max(0.8, u * 0.05), STUFEN[stufe].zahlen[1]), grundzahl = paare.length;
+    const fuellung = planeFuellung(bau, spiel, stufe, palette);
     const benutzt = new Set();
     let neben = null;
-    const nimm = (...s) => waehlePaar(zufall, paare, s, neben, benutzt);
+    const nimm = (...s) => waehlePaar(zufall, paare.slice(0, grundzahl), s, neben, benutzt);
     const merke = (z) => { benutzt.add(z); neben = paare[z].stein; };
     const passend = (mache, stufen = 10, schritt = 0.92) => {
       for (let i = 0, f = 1; i < stufen; i++, f *= schritt) if (bau.setze(mache(f))) return f;
@@ -454,6 +532,9 @@ export function muster(stufe, zufall) {
     for (const art of leisten) {
       const z = art === 'p' ? nimm('rund') : nimm('baguette', 'quadrat', 'kissen');
       if (z < 0) continue;
+      // Perlenleisten wechseln sich mit geschliffenen Reihen derselben Farbe ab
+      const s = wahl(spiel, ['rund', 'quadrat', 'oval', 'baguette']), q = art === 'p' && s !== 'rund' ? bau.paar(paare[z].stein, s) : -1;
+      if (q >= 0) { const b = u * (s === 'quadrat' ? 1.15 : 1.05); if (bau.setze(reihe(q, b * SCHLIFFE[s], b, bau.luft * 1.4))) { merke(z); passend((f) => ecke(z, b * f), 5); innen -= b + bau.luft * 2; continue; } }
       const flach = paare[z].schliff === 'baguette', b = art === 'p' ? u * 0.95 : flach ? u * 1.3 : u * 1.7, l = flach ? b * 2.1 : b;
       if (!bau.setze(reihe(z, l, b, bau.luft * 1.4))) continue;
       merke(z);
@@ -585,15 +666,24 @@ export function muster(stufe, zufall) {
       bau.fuelle(punkte, u * 0.85, u * 1.9, grenze, (p, d) => {
         const z = bau.fuellfarbe(p.x, p.y, d);
         return [...zelle.lege(p.zx, p.zy, d, z), ...(p.zx > 0 ? zelle.lege(-p.zx, p.zy, d, z) : [])];
-      });
+      }, undefined, (p, d) => bau.schmiege(klarste(bau, fuellung, p.x, p.y, d), p.x, p.y, 0, Math.min(d, u * 2.6), p.zx > 0 ? WINKEL : [PI / 2, -PI / 2], (z, l, b, w) => {
+        const g = (x, rot) => zelle.lege(x, p.zy, 1, z).map((q) => ({ ...q, l, b, rot }));
+        return [...g(p.zx, w), ...(p.zx > 0 ? g(-p.zx, PI - w) : [])];
+      }));
+      // Am Rand, wo die versetzten Reihen enden, bleiben halbe Felder offen: gespiegelt an der Mitte füllen
+      const offen = [], e = u / 2;
+      for (let x = e; x <= innen; x += e) for (let y = -innen; y <= innen; y += e) offen.push({ x, y, rang: -x });
+      const paarweise = (x, y, z, l, b, w) => [{ art: 'eins', z, l, b, x, y, rot: w }, { art: 'eins', z, l, b, x: -x, y, rot: PI - w }];
+      bau.fuelle(offen, u * 0.85, u * 1.9, grenze, (p, d) => paarweise(p.x, p.y, bau.fuellfarbe(p.x, p.y, d), d, d, 0), undefined,
+        (p, d) => bau.schmiege(klarste(bau, fuellung, p.x, p.y, d), p.x, p.y, 0, Math.min(d, u * 2.6), WINKEL, (z, l, b, w) => paarweise(p.x, p.y, z, l, b, w)));
       return bau;
     }
 
-    // Lücken füllen: Punkte in einem Achtel des Feldes, dazu alle Spiegelungen
+    // Lücken füllen: Punkte in einem Achtel des Feldes, dazu alle Spiegelungen. Ein Schachbrett spiegelt sich nur an den Diagonalen.
     const acht = !k2;
     const punkte = [], schritt = u / 2.6;
     const m = Math.ceil(innen / schritt), s = innen / m;
-    for (let i = 0; i <= m; i++) for (let j = 0; j <= (acht ? i : m); j++) {
+    for (let i = 0; i <= m; i++) for (let j = acht ? 0 : -i; j <= i; j++) {
       punkte.push({ x: i * s, y: j * s, rang: i * i + j * j });
     }
     const bahn = (p, d) => {
@@ -601,12 +691,19 @@ export function muster(stufe, zufall) {
       const o = (x, y) => orte.set(`${r2(x)}|${r2(y)}`, { art: 'eins', z, l: d, b: d, x, y });
       const { x, y } = p;
       if (acht) for (const [a, b] of [[x, y], [y, x]]) { o(a, b); o(-a || 0, b); o(a, -b || 0); o(-a || 0, -b || 0); }
-      else { o(x, y); o(-x || 0, y); o(x, -y || 0); o(-x || 0, -y || 0); }
+      else { o(x, y); o(y, x); o(-x || 0, -y || 0); o(-y || 0, -x || 0); }
       return [...orte.values()];
     };
-    bau.fuelle(punkte, u * 0.85, u * 1.9, grenze, bahn);
+    const form = (p, d) => bau.schmiege(klarste(bau, fuellung, p.x, p.y, d), p.x, p.y, 0, Math.min(d, u * 2.6), WINKEL, (z, l, b, w) => {
+      const orte = new Map(), o = (x, y, rot) => orte.set(`${r2(x)}|${r2(y)}`, { art: 'eins', z, l, b, x, y, rot });
+      const { x, y } = p;
+      for (const [a, c, q] of [[x, y, w], [y, x, PI / 2 - w]]) { o(a, c, q); o(-a || 0, -c || 0, PI + q); if (acht) { o(-a || 0, c, PI - q); o(a, -c || 0, -q); } }
+      return [...orte.values()];
+    });
+    bau.fuelle(punkte, u * 0.85, u * 1.9, grenze, bahn, undefined, form);
     return bau;
-  });
+  }, fest);
 }
 
-export const erzeuge = (art, stufe, start) => (art === 'mandala' ? mandala : muster)(stufe, zufallAus(start));
+/** palette: feste Farbwelt, sonst entscheidet der Zufall. */
+export const erzeuge = (art, stufe, start, palette) => (art === 'mandala' ? mandala : muster)(stufe, zufallAus(start), zufallAus(start ^ 0x5eed), palette);

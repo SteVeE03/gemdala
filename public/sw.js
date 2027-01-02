@@ -1,6 +1,6 @@
 // Sofortstart und Offline-Betrieb: Alles kommt aus dem Speicher des Geräts. LAGER trägt den Fingerabdruck der Dateien
 // (werkzeug/stempel.mjs). Ändert er sich, lädt der Browser die neue Fassung im Hintergrund, sie gilt ab dem nächsten Start.
-const LAGER = 'gemdala-6c105adf371f';
+const LAGER = 'gemdala-d464faf40a57';
 const DATEIEN = [
   './', 'app.css', 'manifest.webmanifest', 'bilder/katalog.json', 'bilder/motive.json', 'bilder/schliffe.bin',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',

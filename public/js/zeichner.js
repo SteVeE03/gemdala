@@ -1,5 +1,5 @@
 // WebGL2-Zeichner: Papier, Mulden, Zahlen, Schatten, Steine, Sternreflexe, Partikel, Steinleiste.
-import { STEINE, SCHLIFFE, SCHLIFF_NAMEN, rgb, umriss } from './steine.js';
+import { STEINE, SCHLIFFE, SCHLIFF_NAMEN, MAX_ZAHLEN, rgb, umriss } from './steine.js';
 
 const TEX = 256, RAND = 1.3, ZELLE = 72;
 export const FLUGDAUER = 0.36;
@@ -22,6 +22,7 @@ export function schliffBild(name, glatt) {
     }
   };
   if (stufig) { lage(1, 4, 0, 0, 1.7); lage(2, 4, 0, 0.16, 0.9); lage(3, 4, 0, 0.3, 0.42); lage(4, 4, Math.PI / 4, 0.02, 1.5); }
+  else if (name === 'trillion') { lage(1, 3, Math.PI / 3, 0, 1.5); lage(2, 6, 0, 0.1, 0.95); lage(3, 3, Math.PI / 3, 0.2, 0.5); lage(4, 3, 0, 0.02, 1.2); }
   else { lage(1, 16, Math.PI / 16, 0, 1.35); lage(2, 8, 0, 0.13, 0.85); lage(3, 8, Math.PI / 8, 0.27, 0.5); }
   const tafel = stufig ? 0.46 : 0.5;
   for (let j = 0, o = 0; j < TEX; j++) for (let i = 0; i < TEX; i++, o += 4) {
@@ -112,14 +113,14 @@ function papierBild() {
 
 function zifferBild() {
   const c = document.createElement('canvas');
-  c.width = ZELLE * 17; c.height = ZELLE * 2;
+  c.width = ZELLE * (MAX_ZAHLEN + 1); c.height = ZELLE * 2;
   const x = c.getContext('2d', { willReadFrequently: true });
   x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#fff'; x.strokeStyle = '#fff';
   for (let r = 0; r < 2; r++) {
     x.font = `${r ? 700 : 500} ${ZELLE * 0.72}px system-ui, -apple-system, sans-serif`;
-    for (let i = 0; i < 16; i++) x.fillText(i + 1, ZELLE * (i + 0.5), ZELLE * (r + 0.54));
+    for (let i = 0; i < MAX_ZAHLEN; i++) x.fillText(i + 1, ZELLE * (i + 0.5), ZELLE * (r + 0.54));
     x.lineWidth = ZELLE * 0.11; x.lineCap = x.lineJoin = 'round';
-    x.beginPath(); x.moveTo(ZELLE * 16.24, ZELLE * (r + 0.53)); x.lineTo(ZELLE * 16.43, ZELLE * (r + 0.71)); x.lineTo(ZELLE * 16.76, ZELLE * (r + 0.32)); x.stroke();
+    x.beginPath(); x.moveTo(ZELLE * (MAX_ZAHLEN + 0.24), ZELLE * (r + 0.53)); x.lineTo(ZELLE * (MAX_ZAHLEN + 0.43), ZELLE * (r + 0.71)); x.lineTo(ZELLE * (MAX_ZAHLEN + 0.76), ZELLE * (r + 0.32)); x.stroke();
   }
   return c;
 }
@@ -152,7 +153,7 @@ float glanz(float s, vec2 p){
 `;
 
 const V_STEIN = `${KOPF}${STEIN_ATTR}
-uniform vec3 u_dunkel[16]; uniform vec3 u_mittel[16]; uniform vec3 u_hell[16]; uniform vec2 u_wesen[16];
+uniform vec3 u_dunkel[${MAX_ZAHLEN}]; uniform vec3 u_mittel[${MAX_ZAHLEN}]; uniform vec3 u_hell[${MAX_ZAHLEN}]; uniform vec2 u_wesen[${MAX_ZAHLEN}];
 out vec2 q; flat out float schicht; flat out vec4 lage; flat out vec3 fd; flat out vec3 fm; flat out vec3 fh; flat out vec4 mix4; flat out float px;
 void main(){
   float t = (u_zeit-flug.x)/${FLUGDAUER}; bool gesetzt = flug.w>.5; bool da = gesetzt && t>=1.;
@@ -256,7 +257,7 @@ void main(){
 }`;
 
 const V_STERN = `${KOPF}${STEIN_ATTR}
-uniform vec3 u_mittel[16]; uniform vec3 u_hell[16];
+uniform vec3 u_mittel[${MAX_ZAHLEN}]; uniform vec3 u_hell[${MAX_ZAHLEN}];
 out vec2 q; out float a; flat out vec3 fm;
 void main(){
   float g = glanz(ort.w, ort.xy), an = step(mix(.8, .3, smoothstep(5., 15., min(form.x,form.y)*u_sicht.z)), fract(ort.w*31.7)); a = smoothstep(.3, .95, g)*an;
@@ -277,7 +278,7 @@ void main(){
   stark = z==u_gewaehlt ? 1. : 0.; deck = smoothstep(10.5, 14.5, h)*(stark>.5?1.:.72);
   if(da || deck<=0.){ gl_Position=vec4(2.,2.,0.,1.); return; }
   float g = min(h*.44, 17.)*(stark>.5?1.08:1.);
-  uv = vec2((float(z)+e.x*.5+.5)/17., (stark+e.y*.5+.5)/2.);
+  uv = vec2((float(z)+e.x*.5+.5)/${MAX_ZAHLEN + 1}., (stark+e.y*.5+.5)/2.);
   gl_Position = schirm(u_mitte + dreh(u_sicht.w)*((ort.xy-u_sicht.xy)*u_sicht.z) + e*g);
 }`;
 const F_ZAHL = `${KOPF}
@@ -303,15 +304,15 @@ layout(location=0) in vec2 e; layout(location=1) in vec4 ort; layout(location=2)
 out vec2 q; flat out vec4 m; flat out float z;
 void main(){ q=e*ort.z; m=vec4(ort.z, ort.w, form.xy); z=form.w; gl_Position=schirm(ort.xy+q); }`;
 const F_MARKE = `${KOPF}
-uniform sampler2D u_bild; uniform vec3 u_mittel[16]; in vec2 q; flat in vec4 m; flat in float z; out vec4 aus;
+uniform sampler2D u_bild; uniform vec3 u_mittel[${MAX_ZAHLEN}]; in vec2 q; flat in vec4 m; flat in float z; out vec4 aus;
 void main(){
   float r=length(q), R=m.x-2.5, wahl=m.z, fertig=m.w; int i=int(z+.5);
   vec3 tinte=vec3(.29,.13,.29), ring=mix(u_mittel[i], tinte, .25);
   float band=1.-smoothstep(1.1,2.1,abs(r-R)); float w=atan(q.x,-q.y)/6.28318; w=w<0.?w+1.:w;
   float voll=step(w, m.y)*step(.001,m.y);
   float a=band*(voll>.5?1.:.18)*max(wahl, .0); vec3 f=ring;
-  vec2 u=q/(m.x*1.15); float zelle=fertig>.5?16.:z;
-  float t=abs(u.x)<1.&&abs(u.y)<1. ? texture(u_bild, vec2((zelle+u.x*.5+.5)/17., (max(wahl,fertig)+u.y*.5+.5)/2.)).a : 0.;
+  vec2 u=q/(m.x*1.15); float zelle=fertig>.5?${MAX_ZAHLEN}.:z;
+  float t=abs(u.x)<1.&&abs(u.y)<1. ? texture(u_bild, vec2((zelle+u.x*.5+.5)/${MAX_ZAHLEN + 1}., (max(wahl,fertig)+u.y*.5+.5)/2.)).a : 0.;
   t*= wahl>.5||fertig>.5 ? 1. : .72;
   f=mix(f,tinte,t); a=max(a,t); aus=vec4(f*a,a);
 }`;
@@ -413,7 +414,7 @@ export class Zeichner {
     const gl = this.gl, a = new Float32Array(steine.length * 8), f = new Float32Array(steine.length * 4);
     steine.forEach((s, i) => {
       const p = paare[s.z];
-      a.set([s.x, s.y, s.w, s.saat ?? streu(i + 1, 3), s.l, s.b, SCHLIFF_NAMEN.indexOf(p.schliff) + 8 * glatt(p), s.z], i * 8);
+      a.set([s.x, s.y, s.w, s.saat ?? streu(i + 1, 3), s.l, s.b, SCHLIFF_NAMEN.indexOf(p.schliff) + SCHLIFF_NAMEN.length * glatt(p), s.z], i * 8);
       f[i * 4] = -100; f[i * 4 + 3] = gesetzt[i];
     });
     gl.bindBuffer(gl.ARRAY_BUFFER, satz.fest); gl.bufferData(gl.ARRAY_BUFFER, a, gl.DYNAMIC_DRAW);
@@ -462,8 +463,8 @@ export class Zeichner {
     const gl = this.gl;
     if (paare !== this.farbenVon) {
       this.farbenVon = paare;
-      this.farbdaten = [0, 1, 2].map((k) => { const a = new Float32Array(48); paare.forEach((p, i) => a.set(rgb(STEINE[p.stein].farben[k]).map((v) => v / 255), i * 3)); return a; });
-      this.wesen = new Float32Array(32);
+      this.farbdaten = [0, 1, 2].map((k) => { const a = new Float32Array(MAX_ZAHLEN * 3); paare.forEach((p, i) => a.set(rgb(STEINE[p.stein].farben[k]).map((v) => v / 255), i * 3)); return a; });
+      this.wesen = new Float32Array(MAX_ZAHLEN * 2);
       paare.forEach((p, i) => { this.wesen[i * 2] = glatt(p); this.wesen[i * 2 + 1] = p.stein === 'opal' ? 1 : 0; });
     }
     if (u.u_dunkel) gl.uniform3fv(u.u_dunkel, this.farbdaten[0]);
@@ -511,7 +512,7 @@ export class Zeichner {
       this.leisteVon = o.paare; this.leisteDaten = new Float32Array(L.steine.length * 8);
     }
     const a = this.leisteDaten;
-    L.steine.forEach((s, i) => { const p = o.paare[s.z]; a.set([s.x, s.y, s.w, 0.13 + i * 0.077, s.l, s.b, SCHLIFF_NAMEN.indexOf(p.schliff) + 8 * glatt(p), s.z], i * 8); });
+    L.steine.forEach((s, i) => { const p = o.paare[s.z]; a.set([s.x, s.y, s.w, 0.13 + i * 0.077, s.l, s.b, SCHLIFF_NAMEN.indexOf(p.schliff) + SCHLIFF_NAMEN.length * glatt(p), s.z], i * 8); });
     gl.bindBuffer(gl.ARRAY_BUFFER, this.ablage.fest); gl.bufferSubData(gl.ARRAY_BUFFER, 0, a);
     const fest = { ...o, sicht: { x: 0, y: 0, s: 1, w: 0 }, mx: 0, my: 0, welle: -1 };
     const us = this.#nutze('stein', fest);

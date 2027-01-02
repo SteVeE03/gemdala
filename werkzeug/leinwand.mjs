@@ -1,6 +1,7 @@
 // Zeichenbrett für freie, asymmetrische Motive: Flächen und Linien werden mit Steinen belegt.
 // Was zuerst gezeichnet wird, liegt vorn; Späteres hält Abstand. Liefert Bilder aus frei liegenden Steinen.
 import { Bau, abstand, zufallAus } from '../public/js/generator.js';
+import { SCHLIFFE, MAX_ZAHLEN } from '../public/js/steine.js';
 
 const { PI, cos, sin, hypot, min, max, floor, round, atan2 } = Math;
 
@@ -88,16 +89,20 @@ function hoehenlinien(feld, nx, ny, x0, y0, g, stufe) {
   return linien;
 }
 
+// Bahnen wechseln Form und Größe: Schliff, Breite der Bahn im Verhältnis zur gezeichneten Perle
+const BAHNEN = [['trillion', 1.75], ['rund', 0.72], ['quadrat', 1.25], ['rund', 1.5], ['oval', 1.3], ['rund', 0.72], ['trillion', 1.45], ['baguette', 0.95], ['kissen', 1.7], ['navette', 1.2]];
+const WINKEL = Array.from({ length: 12 }, (_, i) => (i * PI) / 6);
+
 export class Leinwand {
   constructor(start, statt = {}, luft = 0.9) { this.statt = statt; this.bau = new Bau([], luft);
     // Orte auf Zehntel, Größen auf Halbe: spart gut ein Drittel der Datei und liegt weit unter dem Abstand der Steine
     const setze = this.bau.setze.bind(this.bau);
     this.bau.setze = (g) => { for (const s of g) { s.x = round(s.x * 10) / 10; s.y = round(s.y * 10) / 10; s.l = floor(s.l * 2 + 1e-6) / 2; s.b = floor(s.b * 2 + 1e-6) / 2; if (s.rot) s.rot = round(s.rot * 100) / 100; } return setze(g); };
-    this.luft = luft; this.vorn = []; this.zufall = zufallAus(start); this.namen = new Map(); this.grenze = 484; }
+    this.luft = luft; this.vorn = []; this.zufall = zufallAus(start); this.formen = new Map(); this.folge = start; this.vorrat = 9; this.namen = new Map(); this.grenze = 484; }
 
   /** Nummer zu „stein schliff“, bei Bedarf neu. */
   z(name) {
-    name = this.statt[name] ?? name; // seltene Sorten zusammenlegen: höchstens 16 Zahlen
+    name = this.statt[name] ?? name; // seltene Sorten zusammenlegen
     if (!this.namen.has(name)) { const [stein, schliff = 'rund'] = name.split(' '); this.namen.set(name, this.bau.paare.length); this.bau.paare.push({ stein, schliff }); }
     return this.namen.get(name);
   }
@@ -105,6 +110,40 @@ export class Leinwand {
   #farbe(farbe, x, y, i) {
     if (typeof farbe === 'function') return this.#farbe(farbe(x, y, i), x, y, i);
     return Array.isArray(farbe) ? farbe[i % farbe.length] : farbe;
+  }
+  /** Jeder Stein hat höchstens zwei Schliffe neben dem runden und alle zusammen nur `vorrat` (der Grund bekommt eigene). Sonst reichen die 32 Zahlen nicht. */
+  #form(name, schliff) {
+    if (!/^\w+$/.test(name) || schliff === 'rund') return name;
+    if (!this.formen.has(name)) this.formen.set(name, new Set());
+    const da = this.formen.get(name);
+    if (da.size < 2 && !da.has(schliff) && this.vorrat > 0) { da.add(schliff); this.vorrat--; }
+    return da.has(schliff) ? `${name} ${schliff}` : name;
+  }
+  /** Nächste Bahn aus der Folge, die in die Resttiefe passt und die der Stein schon kennt oder noch annehmen darf. */
+  #bahn(r, linie, platz) {
+    if (r.b || r.fest) return null;
+    const [x, y] = linie[0], name = this.#farbe(r.farbe, x, y, 0);
+    if (!/^\w+$/.test(name)) return null;
+    for (let k = 0; k < BAHNEN.length; k++) {
+      const [schliff, f] = BAHNEN[this.folge++ % BAHNEN.length], B = max(7.4, r.d * f);
+      if (B <= platz && this.#form(name, schliff) !== name === (schliff !== 'rund')) return { schliff, B };
+    }
+    return null;
+  }
+  /** Eine Bahn in dieser Form. Dreiecke greifen abwechselnd ineinander. */
+  #ziehe(farbe, linie, { schliff, B }, zu, klein) {
+    const a = SCHLIFFE[schliff], drei = schliff === 'trillion', L = drei ? B * 0.94 : B * a;
+    this.kette((x, y, i) => this.#form(this.#farbe(farbe, x, y, i), schliff), linie, L, B, { zu, klein, teil: drei ? B * 0.72 : L, dreh: drei ? (i) => (i % 2 ? PI / 2 : -PI / 2) : 0 });
+  }
+  /** Füllt eine Lücke mit dem größten passenden Dreieck, Quadrat oder Oval in der Farbe des Ortes. */
+  #luecke(rest, dMax) {
+    let i = 0;
+    return (p, d) => {
+      const n = this.#farbe(rest, p.x, p.y, i++);
+      if (!/^\w+$/.test(n)) return false;
+      const z = [...new Set(['trillion', 'quadrat', 'oval'].map((s) => this.#form(n, s)))].filter((q) => q !== n).map((q) => this.z(q));
+      return this.bau.schmiege(z, p.x, p.y, 0, min(d, dMax), WINKEL, (z, l, b, w) => [{ art: 'eins', z, l, b, x: p.x, y: p.y, rot: w }], 1, 2);
+    };
   }
   verdeckt(x, y, ab = this.vorn.length) { for (let k = 0; k < ab; k++) { const { f, k: [a, b, c, d] } = this.vorn[k]; if (x > a && x < c && y > b && y < d && tiefe(f, x, y) < 0) return true; } return false; }
 
@@ -122,7 +161,7 @@ export class Leinwand {
     if (zu && n < 3) return;
     for (let i = 0; i < (zu ? n : n + 1); i++) {
       const t = i / n, [x0, y0, a] = w.ort(w.lang * von + lang * t), f = wachs ? wachs(t) : 1, x = x0 - quer * sin(a), y = y0 + quer * cos(a);
-      if (!hinten || !this.verdeckt(x, y)) this.ein(this.#farbe(farbe, x, y, i), x, y, a + dreh, l * f, b * f, klein);
+      if (!hinten || !this.verdeckt(x, y)) this.ein(this.#farbe(farbe, x, y, i), x, y, a + (typeof dreh === 'function' ? dreh(i) : dreh), l * f, b * f, klein);
     }
   }
   /** Merkt eine Form als vorn liegend, ohne sie zu füllen. */
@@ -140,19 +179,24 @@ export class Leinwand {
       feld[j * nx + i] = t;
     }
     let ab = 0;
+    const klein = min(c - a, d - b) < 150; // Augen und andere Kleinigkeiten bleiben, wie sie gezeichnet sind
+    const ganz = -feld.reduce((m, v) => min(m, v), 0);
     for (let k = 0; k < tief; k++) {
-      const r = ringe[min(k, ringe.length - 1)], B = r?.b ?? r?.d, L = r?.d;
+      const r = ringe[min(k, ringe.length - 1)];
       if (!r) break;
+      // Der Umriss bleibt eine feine Perlenreihe, damit das Motiv klar lesbar ist. Innen wechseln die Formen.
+      const probe = k && tief > 1 && !klein ? hoehenlinien(feld, nx, ny, x0, y0, g, -(ab + r.d / 2))[0] : null;
+      const neu = probe && this.#bahn(r, probe.p, 2 * (ganz - ab) * 0.95), B = neu?.B ?? r.b ?? r.d, L = r.d;
       const linien = hoehenlinien(feld, nx, ny, x0, y0, g, -(ab + B / 2)).filter((q) => q.p.length > 3);
       if (!linien.length) break;
-      for (const q of linien) this.kette(r.farbe, q.p, L, B, { zu: q.zu, klein: 0.9 });
+      for (const q of linien) neu ? this.#ziehe(r.farbe, q.p, neu, q.zu, 0.8) : this.kette(r.farbe, q.p, L, B, { zu: q.zu, klein: 0.9 });
       ab += B + this.luft;
     }
     if (rest) {
       const punkte = [];
       for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) if (feld[j * nx + i] < -dMin * 0.45) punkte.push({ x: x0 + i * g, y: y0 + j * g, rang: 0 });
       let i = 0;
-      this.bau.fuelle(punkte, dMin, dMax, 1e9, (p, s) => { let n = this.#farbe(rest, p.x, p.y, i++); if (!/^\w+$/.test(n)) n = this.rund ?? 'perle'; return [{ art: 'eins', z: this.z(n), l: s, b: s, x: p.x, y: p.y }]; });
+      this.bau.fuelle(punkte, dMin, dMax, 1e9, (p, s) => { let n = this.#farbe(rest, p.x, p.y, i++); if (!/^\w+$/.test(n)) n = this.rund ?? 'perle'; return [{ art: 'eins', z: this.z(n), l: s, b: s, x: p.x, y: p.y }]; }, undefined, klein ? undefined : this.#luecke(rest, 22));
     }
     if (merke) this.davor(form);
   }
@@ -171,13 +215,19 @@ export class Leinwand {
   reihen(form, farbe, d = 13, rand = null) {
     if (rand) this.flaeche(form, [{ farbe: rand, d: 11 }], { tief: 1, rest: null, merke: false });
     const [a, b, c, e] = kasten(form), ab = rand ? 11 + d / 2 : d / 2;
-    for (let y = b, j = 0; y < e; y += (d + this.luft) * 0.88, j++) for (let x = a + (j % 2 ? d / 2 : 0); x < c; x += d + this.luft + 0.1)
-      if (tiefe(form, x, y) < -ab && !this.verdeckt(x, y)) this.ein(this.#farbe(farbe, x, y, 0), x, y, 0, d, d, 0.8);
+    // Jede Farbe hat ihre Form, so bleibt das Muster lesbar
+    const eigen = new Map(), art = (n) => { if (!eigen.has(n)) eigen.set(n, ['quadrat', 'rund', 'trillion'][eigen.size % 3]); return eigen.get(n); };
+    for (let y = b + d / 2, j = 0; y < e; y += d + this.luft, j++) for (let x = a + (j % 2 ? d / 2 : 0), i = 0; x < c; x += d + this.luft + 0.1, i++) {
+      if (tiefe(form, x, y) >= -ab || this.verdeckt(x, y)) continue;
+      const n = this.#farbe(farbe, x, y, 0);
+      this.ein(this.#form(n, art(n)), x, y, art(n) === 'trillion' ? -PI / 2 : 0, d, d, 0.8);
+    }
     this.flaeche(form, [], { rest: farbe, dMax: d });
   }
 
   /** Belegt alles Übrige: Bahnen laufen in gleichem Abstand um jede Figur und jeden Keim, dazwischen kleine Steine. */
   grund(ringe, { rest, saum = null, dMin = 9, dMax = 17 } = {}) {
+    this.vorrat = 6;
     const g = 3, x0 = -480, n = 321, feld = new Float32Array(n * n);
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
       const x = x0 + i * g, y = x0 + j * g;
@@ -187,25 +237,30 @@ export class Leinwand {
     }
     let ab = 0;
     for (let k = 0; k < 60; k++) {
-      const r = saum ? (k ? ringe[(k - 1) % ringe.length] : saum) : ringe[k % ringe.length], B = r.b ?? r.d, linien = hoehenlinien(feld, n, n, x0, x0, g, -(ab + B / 2)).filter((q) => q.p.length > 3);
+      const r = saum ? (k ? ringe[(k - 1) % ringe.length] : saum) : ringe[k % ringe.length], probe = r === saum ? null : hoehenlinien(feld, n, n, x0, x0, g, -(ab + r.d / 2))[0];
+      const neu = probe && this.#bahn(r, probe.p, 40), B = neu?.B ?? r.b ?? r.d, linien = hoehenlinien(feld, n, n, x0, x0, g, -(ab + B / 2)).filter((q) => q.p.length > 3);
       if (!linien.length) break;
-      for (const q of linien) this.kette(r.farbe, q.p, r.d, B, { zu: q.zu, klein: 0.85 });
+      for (const q of linien) neu ? this.#ziehe(r.farbe, q.p, neu, q.zu, 0.75) : this.kette(r.farbe, q.p, r.d, B, { zu: q.zu, klein: 0.85 });
       ab += B + this.luft;
     }
     const punkte = [];
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) if (feld[j * n + i] < -3) punkte.push({ x: x0 + i * g, y: x0 + j * g, rang: 0 });
     let i = 0;
-    this.bau.fuelle(punkte, dMin, dMax, 1e9, (p, s) => [{ art: 'eins', z: this.z(this.#farbe(rest, p.x, p.y, i++)), l: s, b: s, x: p.x, y: p.y }]);
+    this.bau.fuelle(punkte, dMin, dMax, 1e9, (p, s) => [{ art: 'eins', z: this.z(this.#farbe(rest, p.x, p.y, i++)), l: s, b: s, x: p.x, y: p.y }], undefined, this.#luecke(rest, 24));
   }
 
-  /** Höchstens 16 Zahlen, keine für Einzelstücke: seltene Sorten gehen in der ähnlichsten Farbe gleichen Schliffs auf. */
+  /** Höchstens 32 Zahlen: Sorten gehen in der ähnlichsten Farbe gleichen Schliffs auf, wenige Steine und nahe Farben zuerst. Einzelstücke nur, wenn die Farbe fast gleich ist. */
   sammle(behalte) {
     for (;;) {
       const n = new Map(); for (const g of this.bau.gruppen) n.set(g.z, (n.get(g.z) ?? 0) + 1);
-      const P = this.bau.paare, naechste = (z) => [...n.keys()].filter((q) => q !== z && P[q].schliff === P[z].schliff).sort((a, b) => abstand(P[a].stein, P[z].stein) - abstand(P[b].stein, P[z].stein))[0];
-      const arm = [...n.keys()].filter((z) => naechste(z) !== undefined && !behalte.includes(`${P[z].stein} ${P[z].schliff}`)).sort((a, b) => n.get(a) - n.get(b))[0];
-      if (arm === undefined || (n.size <= 16 && n.get(arm) >= 4)) return;
-      const zu = naechste(arm); for (const g of this.bau.gruppen) if (g.z === arm) g.z = zu;
+      const P = this.bau.paare, paare = [];
+      for (const z of n.keys()) if (!behalte.includes(`${P[z].stein} ${P[z].schliff}`)) for (const q of n.keys()) if (q !== z && P[q].schliff === P[z].schliff) {
+        const d = abstand(P[z].stein, P[q].stein); paare.push({ z, q, wert: d * Math.sqrt(n.get(z)), eng: n.get(z) < 4 && d < 30 });
+      }
+      paare.sort((x, y) => x.wert - y.wert);
+      const weg = n.size > MAX_ZAHLEN ? paare[0] : paare.find((x) => x.eng);
+      if (!weg) return;
+      for (const g of this.bau.gruppen) if (g.z === weg.z) g.z = weg.q;
     }
   }
 

@@ -31,8 +31,10 @@ export const STEINE = {
 
 // Übliches Verhältnis Länge zu Breite. Die Schliff-Texturen werden in diesem Verhältnis erzeugt.
 export const SCHLIFFE = {
-  rund: 1, oval: 1.35, navette: 2, tropfen: 1.55, quadrat: 1, baguette: 2, kissen: 1, herz: 1,
+  rund: 1, oval: 1.35, navette: 2, tropfen: 1.55, quadrat: 1, baguette: 2, kissen: 1, herz: 1, trillion: 0.9, // Neues nur anhängen: Der Shader kennt das Quadrat als Nummer 4
 };
+/** So viele Zahlen kann ein Bild höchstens haben (Farbfelder und Ziffern im Zeichner). */
+export const MAX_ZAHLEN = 32;
 export const SCHLIFF_NAMEN = Object.keys(SCHLIFFE);
 
 export const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
@@ -75,6 +77,13 @@ function einheitsUmriss(schliff, n) {
       const t = (T * i) / n;
       const q = 13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t);
       p.push([-(q + 2.53) / 14.47, -(Math.sin(t) ** 3)]);
+    }
+  } else if (schliff === 'trillion') {
+    // Dreieck mit gewölbten Seiten, Spitze bei +x
+    const e = [[1, 0], [-0.78, 1], [-0.78, -1]], h = n / 3;
+    for (let k = 0; k < 3; k++) {
+      const [ax, ay] = e[k], [bx, by] = e[(k + 1) % 3], l = Math.hypot(bx - ax, by - ay);
+      for (let i = 0; i < h; i++) { const t = i / h, w = 0.88 * t * (1 - t); p.push([ax + (bx - ax) * t + ((by - ay) / l) * w, ay + (by - ay) * t - ((bx - ax) / l) * w]); }
     }
   } else throw new Error(`Unbekannter Schliff: ${schliff}`);
   return p;
